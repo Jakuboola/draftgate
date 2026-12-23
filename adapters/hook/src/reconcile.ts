@@ -22,6 +22,7 @@ import {
   DEFAULT_TOOL_MAP,
   KNOWN_DESTINATION_NAMES,
   declinedHalfOf,
+  renamesOf,
   restates,
   entryForHalf,
   routeFactsFor,
@@ -83,6 +84,9 @@ export interface HalfChoice {
   declined: boolean;
 }
 
+/** These halves and every new name each is served under, so a rename is written once (`RENAMED_HALVES`). */
+const withRenames = (...halves: string[]): readonly string[] => halves.flatMap((h) => [h, ...renamesOf(h)]);
+
 /**
  * What a person choosing is asked about: kinds of message in plain words, in the order setup asks.
  * A group is a list of tool halves, so declining one declines each half under it and `tools.json`
@@ -94,10 +98,10 @@ export const CHOICE_GROUPS: readonly { label: string; halves: readonly string[] 
   { label: 'Jira: work log notes', halves: ['addWorklogToJiraIssue'] },
   { label: 'Jira: new and edited issues', halves: ['createJiraIssue', 'editJiraIssue'] },
   { label: 'Slack: messages, sent now or scheduled', halves: ['slack_send_message', 'slack_schedule_message'] },
-  { label: 'Linear: comments', halves: ['save_comment', 'save_diff_comment'] },
-  { label: 'Linear: new and edited issues', halves: ['save_issue'] },
-  { label: 'Linear: project status updates', halves: ['save_status_update'] },
-  { label: 'Linear: customer requests', halves: ['save_customer_need'] },
+  { label: 'Linear: comments', halves: withRenames('save_comment', 'save_diff_comment') },
+  { label: 'Linear: new and edited issues', halves: withRenames('save_issue') },
+  { label: 'Linear: project status updates', halves: withRenames('save_status_update') },
+  { label: 'Linear: customer requests', halves: withRenames('save_customer_need') },
   { label: 'GitHub: issues and issue comments', halves: ['add_issue_comment', 'update_issue_comment', 'issue_write'] },
   { label: 'GitHub: pull requests', halves: ['create_pull_request', 'update_pull_request'] },
   {
@@ -237,6 +241,13 @@ export function declinedAfter(
   }
   const both = chosen.filter((h) => reviewed.includes(h));
   if (both.length > 0) return { error: `${quoted(both)} is after both --decline and --review. Name each tool once.` };
+  // A decline covers the tool's new names (`RENAMED_HALVES`), so this answer could not be kept.
+  const split = chosen.flatMap((h) =>
+    renamesOf(h)
+      .filter((n) => reviewed.includes(n))
+      .map((n) => `"${n}" is a new name of "${h}", which is after --decline. Give both the same answer.`)
+  );
+  if (split.length > 0) return { error: split.join('\n') };
   const answered = new Set(named);
   const open = r.halves.filter((h) => !answered.has(h.half));
   if (open.length > 0) {

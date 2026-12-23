@@ -7,8 +7,8 @@
  * lives in `core`.
  */
 
-import { patchWarnings, type PatchEdit } from './patch';
-import { proseWarnings } from './render';
+import { editDeletes, patchWarnings, type PatchEdit } from './patch';
+import { proseWarnings, render } from './render';
 import type { DestinationName } from './profiles';
 import type { Warning } from './warnings';
 
@@ -23,7 +23,8 @@ import type { Warning } from './warnings';
  *               string at every destination probed.
  *  - `edit`     the text one operation of a delta writes (`core/src/patch.ts`): a textarea holding
  *               the exact characters, its operation's anchors drawn read-only beside it, and a
- *               read-only preview. `patchWarnings()` and nothing else. Not the editor: a fragment
+ *               read-only preview unless it is a diff. `patchWarnings()`, plus the body's own
+ *               warnings where it writes a whole body. Not the editor: a fragment
  *               spliced into a document the window cannot see is not a document, and the editor's
  *               round trip rewrites one (it drops the `"\n\n"` that joins it to its neighbours).
  *
@@ -77,21 +78,26 @@ export function lineFieldsOf<T extends ReviewField>(fields: readonly T[]): reado
 
 /**
  * Every field's warnings that are not the body's, by kind: `proseWarnings` for a line,
- * `patchWarnings` for an edit. The one place a kind's rule is chosen, for the window's verdict and
- * the CLI's backstop alike; `value` is what the field holds now.
+ * `patchWarnings` for an edit, and the body's own for an edit that writes a whole body
+ * (`PatchOpGrammar.writes`), unless it deletes one. The one place a kind's rule is chosen, for the
+ * window's verdict and the CLI's backstop alike; `value` is what the field holds now.
  */
 export function fieldWarnings(
   fields: readonly ReviewFieldValue[],
   destination: DestinationName,
   toolName?: string
 ): Warning[] {
+  const edits = editFieldsOf(fields);
   return [
     ...proseWarnings(
       fields.filter((f) => f.kind === 'line').map((f) => ({ field: f.field, value: f.value })),
       destination,
       toolName
     ),
-    ...patchWarnings(editFieldsOf(fields)),
+    ...patchWarnings(edits),
+    ...edits
+      .filter((e) => e.edit.writes === 'whole' && !editDeletes(e.edit, e.value))
+      .flatMap((e) => render(e.value, destination).warnings),
   ];
 }
 

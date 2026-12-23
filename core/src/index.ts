@@ -18,7 +18,7 @@ export {
   type ReviewFieldKind,
   type ReviewFieldValue,
 } from './reviewFields';
-export { readPatch, type DeltaField, type PatchEdit } from './patch';
+export { editDeletes, readPatch, type DeltaField, type PatchEdit } from './patch';
 export {
   profiles,
   isKnownDestination,

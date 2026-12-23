@@ -238,7 +238,7 @@ export interface DestinationProfile {
   readonly targetIdentity: TargetIdentity;
   /**
    * Fields that carry a delta against content only the destination holds: edit operations applied
-   * server-side in place of the whole body. Linear's `patch` is the only case. draftgate never calls
+   * server-side in place of the whole body. Linear alone has them. draftgate never calls
    * a destination, so it cannot read what they apply to; it reviews the operations instead, read
    * against the grammar declared here (`core/src/patch.ts`), and a payload the grammar does not
    * account for asks.
@@ -271,8 +271,8 @@ export interface DestinationProfile {
   readonly bodyLimit: LengthLimit;
   /**
    * Limits on a single-line prose field, keyed by the field path the route declares (`title`), each
-   * naming the tools it was probed on (`LineLimit.tools`). Read by `proseWarnings`. Only fields a
-   * probe measured: Jira's `fields.summary` has none because nobody probed its length.
+   * naming the tools it was probed on, or whose live schema states it (`LineLimit.tools`). Read by
+   * `proseWarnings`. Jira's `fields.summary` has none because nobody probed its length.
    */
   readonly lineLimits: Readonly<Record<string, LineLimit>>;
   /**

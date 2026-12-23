@@ -13,7 +13,8 @@ import {
 } from '../src/reconcile';
 import { profiles } from '../../../core/src/index';
 import {
-  DEFAULT_TOOL_MAP, matcherFor, mergeToolConfig, mergeToolMap, resolveRoute, toolHalfOf, toolHalvesOf, type ToolMap,
+  DEFAULT_TOOL_MAP, matcherFor, mergeToolConfig, mergeToolMap, renamesOf, resolveRoute, toolHalfOf, toolHalvesOf,
+  type ToolMap,
 } from '../src/toolMap';
 
 describe('toolHalfOf, which this module imports rather than restating', () => {
@@ -350,7 +351,7 @@ describe('knownHalves: the names setup passes', () => {
     }
     // The declined half only the file routes is offered back, so a re-enable stays possible.
     expect(few.halves.map((h) => h.half)).toContain('post_customer_reply');
-    for (const chosen of [[], ['slack_send_message'], ['post_internal_note', 'save_customer_need']]) {
+    for (const chosen of [[], ['slack_send_message'], ['post_internal_note', 'save_customer_need', ...renamesOf('save_customer_need')]]) {
       // The whole answer: every half shown, reviewed unless declined.
       const reviewed = all.halves.map((h) => h.half).filter((h) => !chosen.includes(h));
       const a = declinedAfter(all, tools.declined, chosen, reviewed);

@@ -161,14 +161,17 @@ function preformattedBy(
 /**
  * The payload carries a delta against content that lives at the destination: edit operations
  * applied server-side in place of the whole body (Linear's `patch`). Read off the profile's
- * `deltaFields` (`[]` where there is none). Presence decides that this is a delta; the grammar then
- * decides whether draftgate can show it (`extractPatch`).
+ * `deltaFields` (`[]` where there is none). Presence decides that this is a delta, or a list where
+ * the key also takes a whole body (`DeltaField.listOnly`); the grammar then decides whether
+ * draftgate can show it (`extractPatch`).
  */
 function deltaBy(
   destination: DestinationName,
   toolInput: Record<string, unknown>
 ): DeltaField | undefined {
-  return profiles[destination].deltaFields.find((d) => Object.hasOwn(toolInput, d.field));
+  return profiles[destination].deltaFields.find(
+    (d) => Object.hasOwn(toolInput, d.field) && (!d.listOnly || Array.isArray(toolInput[d.field]))
+  );
 }
 
 /** A delta draftgate can show: the field it came from and every operation's review field, in order. */
@@ -200,7 +203,8 @@ export function extractPatch(
       field: delta.field,
       why,
     });
-  if (readPath(toolInput, field).present) {
+  // The body field itself may hold the list (`DeltaField.listOnly`): then there is no body beside it.
+  if (field !== delta.field && readPath(toolInput, field).present) {
     throw refuse(
       `it also carries a whole "${field}", and which of the two ${destination} applies is not known`
     );
@@ -295,7 +299,8 @@ export const BODY_FAILURES = {
       'in a patch, but could not show these (the reason above names what), so no human saw them. ' +
       'If you want it reviewed, send the full new text of the field instead of a patch.',
     describe: (d: string, f: string, keys: string, named?: string, why?: string) =>
-      `Payload for "${d}" carries "${named}" rather than a whole "${f}": a list of edits ` +
+      `Payload for "${d}" carries ` +
+      (named === f ? `its "${f}" as a list of edits ` : `"${named}" rather than a whole "${f}": a list of edits `) +
       `applied to content that already lives in ${d}, which draftgate cannot read. It could not ` +
       `show the edits themselves either: ${why}. Present keys: ${keys}.`,
   },
@@ -546,6 +551,20 @@ export function extractBody(
     return value;
   }
 
+  /*
+   * No body. Unaccounted-for prose first: drift outranks a reviewable title, since approving the title
+   * while a renamed body goes out unseen is worse than not gating (`WireRequest.fields`). Then the
+   * route's own prose: a review with no draft. `extractProse` decides which declared fields the
+   * window draws a box for, so a review here always has one.
+   *
+   * `null` is a schema's other way to say "no body", so beside a title it is that review, with the
+   * null disclosed (`readContext`). Alone it asks, below: on an edit it may clear the field.
+   */
+  const declared = declaredPaths(field, lineFields, contextFieldsFor(destination, contextFields));
+  const prose = plausibleProseField(toolInput, field, declared);
+  const linesOnly = prose === undefined && extractProse(toolInput, lineFields).length > 0;
+  if (linesOnly && (!present || value === null)) return undefined;
+
   // Present but not a string (`commentBody: 123`, `{...}`, `null`, `["x"]`, `true`) is not drift and
   // must not reach the fail-open. What the destination does with such a value is not probed.
   if (present) {
@@ -554,16 +573,6 @@ export function extractBody(
     });
   }
 
-  /*
-   * Absent. Unaccounted-for prose first: drift outranks a reviewable title, since approving the title
-   * while a renamed body goes out unseen is worse than not gating (`WireRequest.fields`). Then the
-   * route's own prose: a review with no draft. Then nested prose, else `body/unrecognised`.
-   */
-  const declared = declaredPaths(field, lineFields, contextFieldsFor(destination, contextFields));
-  const prose = plausibleProseField(toolInput, field, declared);
-  // `extractProse` decides which declared fields the window draws a box for, so a review here always
-  // has one.
-  if (prose === undefined && extractProse(toolInput, lineFields).length > 0) return undefined;
   // Last, so it only replaces `unrecognised` (and its `bodyOptional` allow); beside a declared title
   // the nested value is disclosed read-only in the context strip.
   const nested = prose === undefined ? nestedProseField(toolInput, declared) : undefined;
@@ -627,12 +636,16 @@ export function readContext(
 ): { context: Record<string, unknown>; unaddressable: string[] } {
   const { contextFields, editable = [] } = fields;
   const out: Record<string, unknown> = {};
+  const delta = deltaBy(destination, toolInput);
   const { paths, unaddressable } = expandContextFields(
     contextFieldsFor(destination, contextFields),
     toolInput,
-    // A delta field is shown as its edits, never as a read-only copy of the raw list.
-    [...editable, ...profiles[destination].deltaFields.map((d) => d.field)]
+    // A delta is shown as its edits, never as a read-only copy of the raw list. Only the one this
+    // payload carries: a key that is a delta in another call is an ordinary field in this one.
+    delta === undefined ? editable : [...editable, delta.field]
   );
+  // An editable field holding `null` gets no box, and what sending it does is the reviewer's to see.
+  paths.push(...editable.filter((f) => valueAtPath(toolInput, f) === null));
   for (const key of paths) {
     // A path, by the `bodyField` grammar: `editJiraIssue`'s title is `fields.summary`, which a
     // description review can show read-only.

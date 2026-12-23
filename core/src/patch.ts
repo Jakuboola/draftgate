@@ -11,6 +11,7 @@
  */
 
 import { isPlainObject } from './plainObject';
+import { isBlankBody } from './render';
 import type { EditFieldValue } from './reviewFields';
 import { warn, type Warning } from './warnings';
 
@@ -28,10 +29,18 @@ export interface PatchOpGrammar {
   /** The key holding the text the operation writes: the one value a reviewer edits. Required. */
   readonly text: string;
   /**
-   * What an empty `text` does: `deletes` (the match is removed) or `refused` (the schema's
-   * `minLength: 1`, so the call is refused before it runs).
+   * What an empty `text` does: `deletes` (the match is removed, or everything for a `whole` text),
+   * `refused` (the schema's `minLength: 1`, so the call is refused before it runs) or `nothing` (an
+   * empty diff holds no change).
    */
-  readonly empty: 'deletes' | 'refused';
+  readonly empty: 'deletes' | 'refused' | 'nothing';
+  /**
+   * What the text is, when it is not a fragment of the destination's markdown. `whole`: it replaces
+   * everything there, so what is asked of a body is asked of it (`fieldWarnings`) and a blank one
+   * deletes, as an empty one does (`editDeletes`). `diff`: not markdown, so the window draws no
+   * preview of it (a `-` line would read as a bullet).
+   */
+  readonly writes?: 'whole' | 'diff';
   /** Optional booleans the operation may carry, each drawn as its label when `true`. */
   readonly flags: readonly { readonly key: string; readonly label: string }[];
   /** What the window must say about this operation beyond its anchors, when something is unseen. */
@@ -42,6 +51,11 @@ export interface PatchOpGrammar {
 export interface DeltaField {
   /** The payload key (`patch`). */
   readonly field: string;
+  /**
+   * The same key also takes the whole content as a string, so only a list in it is a delta: a string
+   * is a body, and anything else is a body of the wrong type (`deltaBy` in `cli/src/payload.ts`).
+   */
+  readonly listOnly?: true;
   /** The key naming each operation's kind. */
   readonly opKey: string;
   readonly ops: Readonly<Record<string, PatchOpGrammar>>;
@@ -63,6 +77,7 @@ export interface PatchEdit {
   /** The key the text lives at, for the field path (`patchEditPath`). */
   textKey: string;
   empty: PatchOpGrammar['empty'];
+  writes?: PatchOpGrammar['writes'];
   note?: string;
 }
 
@@ -153,6 +168,7 @@ export function readPatch(delta: DeltaField, value: unknown): PatchRead {
         flags,
         textKey: grammar.text,
         empty: grammar.empty,
+        ...(grammar.writes === undefined ? {} : { writes: grammar.writes }),
         ...(grammar.note === undefined ? {} : { note: grammar.note }),
       },
     });
@@ -160,8 +176,13 @@ export function readPatch(delta: DeltaField, value: unknown): PatchRead {
   return { ok: true, fields };
 }
 
+/** Does this text make the operation a deletion? Whitespace is text to a fragment, not to a whole body. */
+export function editDeletes(edit: Pick<PatchEdit, 'empty' | 'writes'>, text: string): boolean {
+  return edit.empty === 'deletes' && (edit.writes === 'whole' ? isBlankBody(text) : text === '');
+}
+
 /**
- * What blocks an edit as it stands: a text the tool refuses when empty (`PatchOpGrammar.empty`).
+ * What blocks an edit as it stands: an empty text that deletes nothing (`PatchOpGrammar.empty`).
  * `field` is the edit's path, as `prose/empty` names a line. Whitespace is text here, unlike in a
  * body: `" "` is a real insertion and the schema's `minLength: 1` accepts it.
  */
@@ -169,15 +190,17 @@ export function patchWarnings(
   edits: readonly { field: string; edit: Pick<PatchEdit, 'index' | 'empty' | 'label'>; value: string }[]
 ): Warning[] {
   return edits.flatMap((e) =>
-    e.edit.empty === 'refused' && e.value === ''
+    e.edit.empty !== 'deletes' && e.value === ''
       ? [
           warn({
             code: 'patch/empty-text',
             severity: 'error',
             field: e.field,
             message:
-              `Edit ${e.edit.index + 1} (${e.edit.label}) inserts nothing, and the tool refuses an empty ` +
-              'insertion, so the whole call would fail. Give it text, or reject.',
+              e.edit.empty === 'refused'
+                ? `Edit ${e.edit.index + 1} (${e.edit.label}) inserts nothing, and the tool refuses an empty ` +
+                  'insertion, so the whole call would fail. Give it text, or reject.'
+                : `Edit ${e.edit.index + 1} (${e.edit.label}) is empty, so it changes nothing. Give it text, or reject.`,
           }),
         ]
       : []

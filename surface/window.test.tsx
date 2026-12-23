@@ -3045,13 +3045,14 @@ describe('a review of a patch', () => {
     anchors: { key: string; label: string; value: string; kept?: true }[],
     textKey: string,
     value: string,
-    empty: 'deletes' | 'refused',
+    empty: 'deletes' | 'refused' | 'nothing',
     flags: string[] = [],
-    note?: string
+    note?: string,
+    writes?: 'whole' | 'diff'
   ) => ({
     field: `patch.${index}.${textKey}`,
     kind: 'edit' as const,
-    edit: { index, op, label, anchors, flags, textKey, empty, ...(note ? { note } : {}) },
+    edit: { index, op, label, anchors, flags, textKey, empty, ...(note ? { note } : {}), ...(writes ? { writes } : {}) },
     value,
   });
   const EDITS = [
@@ -3163,6 +3164,25 @@ describe('a review of a patch', () => {
   test('a non-empty edit is previewed as the destination draws it; an empty one is not', async () => {
     const c = await mountPatch();
     expect(cards(c).map((e) => e.querySelector('.dg-edit-preview') !== null)).toEqual([true, false, true, true]);
+  });
+
+  test('a diff is shown as characters with no preview; a whole text beside it is previewed', async () => {
+    const diff = '@@\n-Ship on Tuesday.\n+Ship on Thursday.';
+    const c = await mountPatch([
+      edit(0, 'patch', 'Change by diff', [], 'value', diff, 'nothing', [], 'A diff.', 'diff'),
+      edit(1, 'replace', 'Replace the whole text', [], 'value', '- a real bullet', 'deletes', [], 'Everything goes.', 'whole'),
+    ]);
+    expect((cards(c)[0]!.querySelector('textarea.dg-edit-text') as HTMLTextAreaElement).value).toBe(diff);
+    expect(cards(c).map((e) => e.querySelector('.dg-edit-preview') !== null)).toEqual([false, true]);
+  });
+
+  test('an emptied whole text says the whole text goes, not "the text above"', async () => {
+    // Blank, not only empty: a line break leaves as little.
+    const c = await mountPatch([
+      edit(0, 'replace', 'Replace the whole text', [], 'value', '\n', 'deletes', [], undefined, 'whole'),
+    ]);
+    expect(cards(c)[0]!.dataset.deletes).toBe('true');
+    expect(c.querySelector('textarea.dg-edit-text')?.getAttribute('placeholder')).toBe('Nothing: the whole text is deleted.');
   });
 
   test('approving untouched reports every edit, as shown, and no edit by a person', async () => {

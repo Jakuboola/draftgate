@@ -108,8 +108,48 @@ const LINEAR_PATCH: DeltaField = {
   },
 };
 
-/** The tool both of this profile's probed title facts (length, line breaks) were measured on. */
+/**
+ * `UpdateIssue.description` as a list: the two operations of its live schema. The same key takes the
+ * whole description as a string (`listOnly`). `patch` holds a v4a diff; `replace` holds the whole
+ * new text, and neither value has a `minLength`.
+ */
+const LINEAR_DESCRIPTION_EDITS: DeltaField = {
+  field: 'description',
+  listOnly: true,
+  opKey: 'type',
+  maxOps: 100,
+  ops: {
+    patch: {
+      label: 'Change by diff',
+      anchors: [],
+      text: 'value',
+      empty: 'nothing',
+      flags: [],
+      writes: 'diff',
+      note:
+        'A diff: lines starting with - are removed and lines starting with + are added. The other ' +
+        'lines say where.',
+    },
+    replace: {
+      label: 'Replace the whole text',
+      anchors: [],
+      text: 'value',
+      empty: 'deletes',
+      writes: 'whole',
+      flags: [],
+      note: 'Everything there now is replaced, and draftgate cannot see it.',
+    },
+  },
+};
+
+/** The tool this profile's probed title line breaks were measured on. */
 const SAVE_ISSUE = /(?:^|__)save_issue$/;
+
+/**
+ * The tools the title's length holds for: `save_issue`, probed, and the two whose live schemas give
+ * `title` a `maxLength` of 512.
+ */
+const ISSUE_TITLE = /(?:^|__)(?:save_issue|CreateIssue|UpdateIssue)$/;
 
 export const linearProfile = {
   name: 'linear' as const,
@@ -215,8 +255,11 @@ export const linearProfile = {
    * operations, "applied to the current content, in order and atomically"; every anchor "must match
    * the current content exactly once"; `text` has `minLength: 1` and `new_string` does not ("Empty
    * string deletes the match").
+   *
+   * `UpdateIssue` spells it another way: its `description` is the whole text or a list of edits
+   * (`LINEAR_DESCRIPTION_EDITS`). The other gated tools named like it take a body only as a string.
    */
-  deltaFields: [LINEAR_PATCH],
+  deltaFields: [LINEAR_PATCH, LINEAR_DESCRIPTION_EDITS],
 
   // One audience, so nothing to ask: `audienceFor` is absent and `cli/src/classificationStores.ts`
   // has no row for Linear.
@@ -246,7 +289,7 @@ export const linearProfile = {
    */
   bodyLimit: { accepted: 100_000, refused: 100_001, unit: 'characters' },
   // Probed through GraphQL's `issueUpdate`, which is what `save_issue` writes.
-  lineLimits: { title: { accepted: 512, refused: 513, unit: 'characters', tools: SAVE_ISSUE } },
+  lineLimits: { title: { accepted: 512, refused: 513, unit: 'characters', tools: ISSUE_TITLE } },
   // PROBED on an issue `title` (GraphQL): LF is stored as a SPACE, CR verbatim.
   lineBreaks: { title: { lf: 'space', cr: 'stored', tools: SAVE_ISSUE } },
 
