@@ -1060,6 +1060,96 @@ describe('a payload that carries a patch rather than a body', () => {
   });
 });
 
+/**
+ * Linear's `UpdateIssue` takes edits in the body field itself: `description` is the whole text or a
+ * list of edits (`DeltaField.listOnly`). A string is a body, a list is a patch.
+ */
+describe('a body field that holds a list of edits', () => {
+  const DIFF = '@@\n-Ship on Tuesday.\n+Ship on Thursday.';
+  const EDITS = [{ type: 'patch', value: DIFF }, { type: 'replace', value: 'Gone.' }];
+  const issue = { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' };
+
+  const update = (
+    toolInput: Record<string, unknown>,
+    decision: Decision | ((r: ReviewRequest) => Decision) = approvesUnchanged,
+    bodyField = 'description'
+  ) => {
+    const { surface, seen } = stub(decision);
+    return {
+      seen,
+      outcome: runReview({
+        destination: 'linear', toolInput, toolName: 'mcp__claude_ai_Linear__UpdateIssue', bodyField,
+        proseFields: ['title'], contextFields: ['issue', '*'], surface,
+      }),
+    };
+  };
+
+  test('a list is shown as its edits, not as a body and not again as routing', async () => {
+    const r = update({ issue, title: 'Rollout', description: EDITS });
+    const out = await r.outcome;
+    expect(r.seen[0]!.fields.map((f) => [f.field, f.kind, f.value])).toEqual([
+      ['title', 'line', 'Rollout'],
+      ['description.0.value', 'edit', DIFF],
+      ['description.1.value', 'edit', 'Gone.'],
+    ]);
+    expect(r.seen[0]!.context).toEqual({ issue });
+    expect(out.updatedInput).toEqual({ issue, title: 'Rollout', description: EDITS });
+  });
+
+  test('an edited text is written into its operation, and the rest is untouched', async () => {
+    const out = await update({ issue, description: EDITS }, (r) => ({
+      action: 'approve', fields: { ...reportsShown(r), 'description.1.value': 'Moved.' },
+    })).outcome;
+    expect(out.updatedInput).toEqual({ issue, description: [EDITS[0], { type: 'replace', value: 'Moved.' }] });
+  });
+
+  test('a string is a body, as before', async () => {
+    const r = update({ issue, description: 'Ship it.' });
+    await r.outcome;
+    expect(r.seen[0]!.fields.map((f) => [f.field, f.kind])).toEqual([['description', 'markdown']]);
+  });
+
+  test('neither a string nor a list is a body of the wrong type', async () => {
+    const r = update({ issue, description: { type: 'replace', value: 'x' } });
+    expect((await r.outcome).denial?.code).toBe('body/wrong-type');
+    expect(r.seen).toHaveLength(0);
+  });
+
+  test('a null beside a title is the title\'s review, with the null disclosed and sent as it was', async () => {
+    const r = update({ issue, title: 'Rollout', description: null });
+    const out = await r.outcome;
+    expect(r.seen[0]!.fields.map((f) => f.field)).toEqual(['title']);
+    expect(r.seen[0]!.context).toEqual({ issue, description: null });
+    expect(out.updatedInput).toEqual({ issue, title: 'Rollout', description: null });
+  });
+
+  test('a null with nothing to read asks', async () => {
+    const r = update({ issue, description: null });
+    expect((await r.outcome).denial?.code).toBe('body/wrong-type');
+    expect(r.seen).toHaveLength(0);
+  });
+
+  test('a list it cannot show asks, and the sentence does not set the field against itself', async () => {
+    const out = await update({ issue, description: [{ type: 'rewrite', value: 'x' }] }).outcome;
+    expect(out.denial?.code).toBe('body/patch-unreadable');
+    expect(out.denial?.reason).toContain('its "description" as a list of edits');
+    expect(out.denial?.reason).toContain('"rewrite"');
+  });
+
+  test('a string under that name, on a tool whose body is elsewhere, is disclosed', async () => {
+    const r = update({ issue, body: 'Ship it.', description: 'A second text.' }, approvesUnchanged, 'body');
+    await r.outcome;
+    expect(r.seen[0]!.context).toEqual({ issue, description: 'A second text.' });
+  });
+
+  test('the most edits the tool takes are all sent', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ type: 'replace', value: `v${i}` }));
+    const out = await update({ issue, title: 'Rollout', description: many }).outcome;
+    expect(out.exitCode).toBe(0);
+    expect(out.updatedInput!.description).toEqual(many);
+  });
+});
+
 /** Deep enough to overflow the converter's recursion; the exact depth is not the point. */
 const DEEP = Array.from({ length: 10_000 }, (_, i) => '  '.repeat(i) + '- x').join('\n');
 

@@ -58,7 +58,8 @@ function planFields(scenario: Scenario): ReviewFieldValue[] {
   const lines = (f: ReviewField) => ({ ...f, value: isBlockField(f) ? scenario.canonical : values.get(f.field)! });
   if (scenario.patch === undefined) return plan.map(lines);
   // A patch: the lines, then its edits through the profile's grammar, as `extractPatch` reads them.
-  const [delta] = profiles[scenario.destination].deltaFields;
+  const { deltaFields } = profiles[scenario.destination];
+  const delta = deltaFields.find((d) => d.field === (scenario.patchField ?? 'patch'));
   const read = readPatch(delta!, scenario.patch);
   if (!read.ok) throw new Error(`the scenario's patch cannot be shown: ${read.why}`);
   return [...plan.filter((f) => !isBlockField(f)).map(lines), ...read.fields];
@@ -747,6 +748,8 @@ export interface Scenario {
    * `canonical` is unused. Read through the destination's grammar (`readPatch`).
    */
   patch?: Record<string, unknown>[];
+  /** The key `patch`'s operations travel under, when it is not `patch` (`DeltaField.field`). */
+  patchField?: string;
   /**
    * Which theme to force; `light` by default, never the OS's. Measured: with the OS in dark mode,
    * `th`, `td` and the blockquote bar come back dark against light expectations.
@@ -1874,6 +1877,25 @@ export const SCENARIOS: Record<string, Scenario> = {
       '.dg-edit-preview .ProseMirror strong': EXPECTED_STYLES.linear!['.ProseMirror strong']!,
       // The text is characters, in the window's monospace, every one sent.
       'textarea.dg-edit-text': { whiteSpace: 'pre-wrap' },
+    },
+  },
+  /*
+   * `UpdateIssue`'s edits: a diff, which has no preview (its `-` line would draw as a bullet), and a
+   * whole new text, which has one. Each says what the reviewer is not seeing.
+   */
+  'linear-description-edits': {
+    destination: 'linear',
+    toolName: 'mcp__claude_ai_Linear__UpdateIssue',
+    canonical: '',
+    context: { issue: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' } },
+    patchField: 'description',
+    patch: [
+      { type: 'patch', value: '@@\n The rollout\n-is on Tuesday.\n+is on Thursday.' },
+      { type: 'replace', value: '## Rollout\n\nShip on **Monday**.' },
+    ],
+    counts: {
+      edit: 2, editAnchor: 0, editText: 2, editPreview: 1, prosemirror: 1, editDeletes: 0, editNote: 2,
+      h2: 1, toolbar: 0, blockedBar: 0, approveDisabled: 0,
     },
   },
   /*

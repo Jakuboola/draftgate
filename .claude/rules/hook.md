@@ -25,7 +25,8 @@ Claude Code's `PreToolUse` adapter, wrapping the CLI as a subprocess.
   here.
 - To not gate a tool, decline it: `tools.json`'s top-level `"declined"` lists tool halves.
   `mergeToolConfig` removes every entry using one; an operator entry for a declined half stays
-  dormant and is named by `--doctor`.
+  dormant and is named by `--doctor`. A decline of an old name covers the connector's new ones
+  (`RENAMED_HALVES`), one way; an answer that splits a pair is refused (`declinedAfter`).
 - The matcher has two branches, and the second infers: exact names, plus
   `mcp__<server>__(?:<every tool half the map routes>)`, so a server nobody named is still reviewed.
   An inferred route carries `schemaOwner: 'inferred'`, can never take the fail-open below, and the
@@ -132,11 +133,12 @@ Claude Code's `PreToolUse` adapter, wrapping the CLI as a subprocess.
   `sentBody`), cut to Claude Code's cap (`CONTEXT_MAX_CHARS`, `CONTEXT_MAX_LINES`) and saying so; a
   machine surface approved it and nobody read it; or nobody reviewed it (the two hatches above). It
   says what happened, never what to send next, and never that a person read what nobody did.
-- A delta is read before the body (`DestinationProfile.deltaFields`, `extractPatch`). One the
-  profile's grammar accounts for, every key of every operation, is reviewed edit by edit
-  (`round-trip.md`); anything else still asks (`body/patch-unreadable`, naming what could not be
-  shown), even on a `bodyOptional` route such as Linear `save_issue`, and so does a patch beside a
-  body. Do not concatenate the ops into a draft.
+- A delta is read before the body (`DestinationProfile.deltaFields`, `extractPatch`). Where one key
+  takes the whole body or a list of edits (Linear `UpdateIssue.description`), only the list is a
+  delta (`DeltaField.listOnly`). One the profile's grammar accounts for, every key of every
+  operation, is reviewed edit by edit (`round-trip.md`); anything else still asks
+  (`body/patch-unreadable`, naming what could not be shown), even on a `bodyOptional` route such as
+  Linear `save_issue`, and so does a patch beside a body. Do not concatenate the ops into a draft.
 
 ## Timeouts and registration
 

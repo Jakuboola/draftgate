@@ -37,7 +37,7 @@ import { assembledRoot as assemble } from './pluginRoot';
 import { BUN_PLACES, FIND_BUN, PLUGIN_FAIL_CLOSED_SCRIPT, commandTokens, readCommand, shQuote } from '../src/hookCommand';
 import { firesBesidePlugin, inspectRegistration, type SettingsRead } from '../src/registration';
 import { reviewDeadline } from '../src/reviewTimeout';
-import { DEFAULT_TOOL_MAP, matcherFor, mergeToolConfig, toolHalvesOf, type ToolMap } from '../src/toolMap';
+import { DEFAULT_TOOL_MAP, matcherFor, mergeToolConfig, renamesOf, toolHalvesOf, type ToolMap } from '../src/toolMap';
 import { HOOK_IN_REPO, PLUGIN_LINK_BASENAME, SETUP_NAMES_BASENAME } from '../../../cli/src/hookModes';
 import { PLUGIN_ID } from '../../../cli/src/claudePlugin';
 import { REMEDY } from '../../../core/src/remedies';
@@ -682,6 +682,8 @@ describe('setup\'s commands, through bin/draftgate', () => {
     };
   };
   const SESSION = ['mcp__claude_ai_Slack__slack_send_message', 'mcp__claude_ai_Linear__save_customer_need', NOTE_TOOL];
+  /** Linear's customer requests, old name and new: one answer (`RENAMED_HALVES`), in the file's order. */
+  const NEED = ['save_customer_need', ...renamesOf('save_customer_need')].sort();
   /**
    * A whole answer declining `declined`: the checklist holds every heading's tools whatever the
    * names, plus `own`, the halves only `tools.json` routes that a given name carries.
@@ -693,10 +695,10 @@ describe('setup\'s commands, through bin/draftgate', () => {
 
   test('--write records the answer, and names nothing to add when the plugin covers every tool', () => {
     const m = machine('write-plain');
-    const r = m.draftgate('propose-tools', ...SESSION, ...declining(['save_customer_need']), '--write');
+    const r = m.draftgate('propose-tools', ...SESSION, ...declining(NEED), '--write');
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`wrote ${m.toolsFile} (1 tool(s) declined)`);
-    expect(JSON.parse(readFileSync(m.toolsFile, 'utf8')).declined).toEqual(['save_customer_need']);
+    expect(r.stdout).toContain(`wrote ${m.toolsFile} (${NEED.length} tool(s) declined)`);
+    expect(JSON.parse(readFileSync(m.toolsFile, 'utf8')).declined).toEqual(NEED);
     expect(statSync(m.toolsFile).mode & 0o777).toBe(0o600);
     expect(r.stdout).not.toContain("can't watch");
   });
@@ -906,10 +908,10 @@ describe('setup\'s commands, through bin/draftgate', () => {
     writeFileSync(real, '{}');
     mkdirSync(join(m.toolsFile, '..'), { recursive: true });
     symlinkSync(real, m.toolsFile);
-    const answer = [...declining(['save_customer_need']), '--write'];
+    const answer = [...declining(NEED), '--write'];
     expect(m.draftgate('propose-tools', ...SESSION, ...answer).status).toBe(0);
     expect(lstatSync(m.toolsFile).isSymbolicLink()).toBe(true);
-    expect(JSON.parse(readFileSync(real, 'utf8')).declined).toEqual(['save_customer_need']);
+    expect(JSON.parse(readFileSync(real, 'utf8')).declined).toEqual(NEED);
   });
 
   test('--known lists the halves a name must end in, the operator\'s own included, and takes nothing else', () => {
@@ -940,13 +942,13 @@ describe('setup\'s commands, through bin/draftgate', () => {
     expect(shown.stdout).toBe(twice.draftgate('propose-tools', ...names).stdout.replaceAll(twice.home, once.home));
     expect(statSync(once.keptFile).mode & 0o777).toBe(0o600);
 
-    const answer = [...declining(['save_customer_need'], ['post_internal_note']), '--write'];
+    const answer = [...declining(NEED, ['post_internal_note']), '--write'];
     const written = run('propose-tools', ...answer);
     expect(written.status).toBe(0);
     expect(written.stdout).toBe(twice.draftgate('propose-tools', ...names, ...answer).stdout.replaceAll(twice.home, once.home));
     expect(readFileSync(once.toolsFile, 'utf8')).toBe(readFileSync(twice.toolsFile, 'utf8'));
     const file = JSON.parse(readFileSync(once.toolsFile, 'utf8'));
-    expect(file.declined).toEqual(['save_customer_need']);
+    expect(file.declined).toEqual(NEED);
     expect(Object.keys(file)).toEqual(expect.arrayContaining([names[0], names.at(-1)]));
     // The answer ends the run: a second --write has nothing to record an answer about.
     expect(existsSync(once.keptFile)).toBe(false);

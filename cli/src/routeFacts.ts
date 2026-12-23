@@ -25,7 +25,8 @@ export interface RouteFacts {
    * The field this tool's prose travels in, when it is not the profile's `bodyField`. Linear alone
    * spells it three ways: `body` (`save_comment`, `save_status_update`, `save_diff_comment`),
    * `description` (`save_issue`, `save_project`, `save_initiative`) and `content` (`save_document`,
-   * `save_release_note`). Without it, gating `save_issue` finds `description` as drift
+   * `save_release_note`), and its one-tool-per-action names split the same way (`PostComment`,
+   * `UpdateIssue`). Without it, gating `save_issue` finds `description` as drift
    * (`body/missing-field`), an operator route asks, and no draft is ever shown.
    *
    * Such a route stays `schemaOwner: 'operator'` and keeps asking on a missing body. A dotted path,

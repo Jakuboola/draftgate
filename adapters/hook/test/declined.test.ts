@@ -23,6 +23,7 @@ import {
 } from '../src/reconcile';
 import {
   DEFAULT_TOOL_MAP,
+  RENAMED_HALVES,
   ToolMapError,
   matcherFor,
   mergeToolConfig,
@@ -200,8 +201,9 @@ describe('reconcile: the checklist and the answer', () => {
     const linear = r.halves.find((h) => h.half === 'save_comment');
     expect(linear).toEqual({ half: 'save_comment', destination: 'linear', group: 'Linear: comments', connectors: 0, declined: true });
     expect(declinedAfter(r, declined, [], othersThan())).toEqual({ declined: ['retired_tool'] });
-    expect(declinedAfter(r, declined, ['addCommentToJiraIssue', 'save_comment'], othersThan('addCommentToJiraIssue', 'save_comment'))).toEqual({
-      declined: ['addCommentToJiraIssue', 'retired_tool', 'save_comment'],
+    const comments = ['EditComment', 'PostComment', 'addCommentToJiraIssue', 'save_comment'];
+    expect(declinedAfter(r, declined, comments, othersThan(...comments))).toEqual({
+      declined: [...comments, 'retired_tool'].sort(),
     });
   });
 
@@ -209,6 +211,36 @@ describe('reconcile: the checklist and the answer', () => {
     const r = reconcileTools(NAMES, DEFAULT_TOOL_MAP);
     expect(declinedAfter(r, [], ['slack_send_mesage'], ['addCommentToJiraIssue'])).toHaveProperty('error');
     expect(declinedAfter(r, [], ['addCommentToJiraIssue'], ['slack_send_mesage'])).toHaveProperty('error');
+  });
+
+  test('a decline of a renamed tool covers its new names, and no other tool', () => {
+    const { map, declined, declinedUnrouted } = declining('save_issue');
+    expect(declined).toEqual(['CreateIssue', 'UpdateIssue', 'save_issue']);
+    expect(declinedUnrouted).toEqual([]);
+    expect(resolveRoute('mcp__claude_ai_Linear__UpdateIssue', map)).toBeNull();
+    expect(resolveRoute('mcp__claude_ai_Linear__PostComment', map)?.route.destination).toBe('linear');
+    // One way: declining the new name leaves the old one reviewed.
+    expect(declining('UpdateIssue').declined).toEqual(['UpdateIssue']);
+  });
+
+  test('every new name is a default tool', () => {
+    for (const names of Object.values(RENAMED_HALVES)) {
+      for (const name of names) {
+        expect(DEFAULT_TOOL_MAP[`mcp__claude_ai_Linear__${name}`], name).toBeDefined();
+      }
+    }
+  });
+
+  test('an answer that declines a tool and reviews its new name is refused, naming both', () => {
+    const { map, declined, declinedRoutes } = declining();
+    const r = reconcileTools([LINEAR], map, { declined, declinedRoutes, shadows: [] });
+    const after = declinedAfter(r, declined, ['save_issue'], othersThan('save_issue'));
+    expect(after).toHaveProperty('error');
+    expect('error' in after && after.error).toContain('"UpdateIssue" is a new name of "save_issue"');
+    // The control: the pair answered alike is taken, and so is a decline of the new name alone.
+    const both = ['CreateIssue', 'UpdateIssue', 'save_issue'];
+    expect(declinedAfter(r, declined, both, othersThan(...both))).toEqual({ declined: both });
+    expect(declinedAfter(r, declined, ['UpdateIssue'], othersThan('UpdateIssue'))).toEqual({ declined: ['UpdateIssue'] });
   });
 
   test('an answer that leaves a shown tool unanswered declines nothing, re-enables nothing', () => {
@@ -226,7 +258,7 @@ describe('reconcile: the checklist and the answer', () => {
       // It names what is open, under the heading setup asks about it by.
       expect(after.error).toContain('  Slack: messages, sent now or scheduled: slack_schedule_message slack_send_message\n');
       expect(after.error).toContain(
-        reviewed.includes('save_comment') ? '  Linear: comments: save_diff_comment\n' : '  Linear: comments: save_comment save_diff_comment\n'
+        `  Linear: comments: EditComment EditPullRequestComment PostComment ${reviewed.includes('save_comment') ? '' : 'save_comment '}save_diff_comment\n`
       );
     }
     // Nothing named: no answer reached it, so Slack's earlier decline stands.
@@ -337,7 +369,7 @@ describe('--propose-tools --decline, through the real entry point', () => {
         expect(r.status, answer.join(' ')).toBe(1);
         expect(r.stdout).toBe('');
         expect(r.stderr).toContain('the answer leaves these unanswered, so it was not taken:\n');
-        expect(r.stderr).toContain('  Linear: comments: save_comment save_diff_comment\n');
+        expect(r.stderr).toContain('  Linear: comments: EditComment EditPullRequestComment PostComment save_comment save_diff_comment\n');
         expect(r.stderr).toContain('  GitHub: issues and issue comments: add_issue_comment issue_write update_issue_comment\n');
         expect(readFileSync(file, 'utf8')).toBe('{}');
       }

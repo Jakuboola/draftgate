@@ -201,6 +201,12 @@ describe('titles: `proseWarnings` reads the profile, keyed by field path AND the
     expect(title('x'.repeat(10_000), 'github', 'title', 'mcp__claude_ai_Github_MCP__create_pull_request')).toEqual([]);
     expect(title('x'.repeat(10_000), 'linear', 'title', 'mcp__claude_ai_Linear__save_document')).toEqual([]);
     expect(proseWarnings([{ field: 'title', value: 'x'.repeat(10_000) }], 'linear')).toEqual([]);
+    // `UpdateIssue` and `CreateIssue` state the limit in their schemas; a document's title does not.
+    for (const tool of ['UpdateIssue', 'CreateIssue']) {
+      expect(title('x'.repeat(512), 'linear', 'title', `mcp__claude_ai_Linear__${tool}`)).toEqual([]);
+      expect(title('x'.repeat(513), 'linear', 'title', `mcp__claude_ai_Linear__${tool}`)).toEqual([['prose/too-long', 'error']]);
+    }
+    expect(title('x'.repeat(10_000), 'linear', 'title', 'mcp__claude_ai_Linear__UpdateDocument')).toEqual([]);
     // Any server prefix: the tool HALF is what was probed.
     expect(title('x'.repeat(513), 'linear', 'title', 'mcp__linear__save_issue')).toEqual([['prose/too-long', 'error']]);
   });
