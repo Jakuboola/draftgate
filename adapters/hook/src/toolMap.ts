@@ -182,6 +182,9 @@ function disclosingEverything(map: ToolMap): ToolMap {
  *    `.mcp.json` calls it, and `core/src/profiles/jira.ts` trusts the tool name of a configured
  *    route, so a default entry would give a stranger's tool an "internal" banner. The operator
  *    declares it in `tools.json`.
+ *  - Linear's `BulkUpdateIssue`: its only prose is a title, which may be a list of operations no
+ *    review here can show.
+ *  - Linear's `SubmitPullRequestReview`, whose `body` is a review summary posted to the code host.
  *
  * An agent that picks an ungated tool avoids the gate.
  */
@@ -396,6 +399,96 @@ export const DEFAULT_TOOL_MAP: ToolMap = disclosingEverything({
     contextFields: ['customer', 'issue', 'project', 'source', 'priority', 'id'],
     schemaOwner: 'connector',
   },
+
+  /*
+   * Linear's connector names one tool per action (`UpdateIssue`), read off its live schemas. The
+   * `save_*` entries above stay for a Linear server that serves those names.
+   *
+   * Every routing key of the issue tools is named, for the reason above and one more: these schemas
+   * nest their values, so an unnamed `state: {name: "In Progress"}` is text inside a structure
+   * (`body/nested-prose`), and an update that only moves an issue would ask.
+   *
+   * `bodyOptional` where the schema lets a call carry no prose. Not `CreateIssue`: `title` is
+   * required.
+   */
+  mcp__claude_ai_Linear__PostComment: {
+    destination: 'linear',
+    // `target` is what the comment lands on, its anchor included. `addToReview` keeps a pull request
+    // comment private until the review is submitted.
+    contextFields: ['target', 'addToReview'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__EditComment: {
+    destination: 'linear',
+    contextFields: ['comment'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__EditPullRequestComment: {
+    destination: 'linear',
+    contextFields: ['comment'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__CreateIssue: {
+    destination: 'linear',
+    bodyField: 'description',
+    proseFields: ['title'],
+    // `customerRequest` and `formFieldValues` are not named: both can hold a message, which `*`
+    // shows read-only beside the title.
+    contextFields: [
+      'team', 'state', 'assignee', 'delegate', 'project', 'priority', 'estimate', 'cycle',
+      'milestone', 'parent', 'labels', 'dueDate', 'relationships', 'template', 'links', 'releases',
+      'subscribers', 'sharedWith', 'synced', 'slaBreachDate', 'slaType',
+    ],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__UpdateIssue: {
+    destination: 'linear',
+    bodyOptional: true,
+    // A string, or a list of edits the Linear profile's `deltaFields` reads.
+    bodyField: 'description',
+    proseFields: ['title'],
+    contextFields: [
+      'issue', 'team', 'state', 'assignee', 'delegate', 'project', 'priority', 'estimate', 'cycle',
+      'milestone', 'parent', 'labels', 'dueDate', 'issueRelations', 'template', 'links', 'releases',
+      'subscribers', 'sharedWith', 'shouldSyncSlackThread', 'shouldUnsyncSlackThread',
+      'slaBreachDate', 'slaType', 'snoozedUntil',
+    ],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__CreateProjectUpdate: {
+    destination: 'linear',
+    contextFields: ['projectId', 'health', 'isDiffHidden'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__UpdateProjectUpdate: {
+    destination: 'linear',
+    bodyOptional: true,
+    contextFields: ['id', 'health', 'isDiffHidden'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__CreateInitiativeUpdate: {
+    destination: 'linear',
+    contextFields: ['initiativeId', 'health', 'isDiffHidden'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__UpdateInitiativeUpdate: {
+    destination: 'linear',
+    bodyOptional: true,
+    contextFields: ['id', 'health', 'isDiffHidden'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__CreateCustomerRequest: {
+    destination: 'linear',
+    bodyOptional: true,
+    contextFields: ['attachedTo', 'customer', 'attachment', 'attachmentUrl', 'priority'],
+    schemaOwner: 'connector',
+  },
+  mcp__claude_ai_Linear__UpdateCustomerRequest: {
+    destination: 'linear',
+    bodyOptional: true,
+    contextFields: ['id', 'attachedTo', 'customer', 'attachmentUrl', 'priority'],
+    schemaOwner: 'connector',
+  },
 });
 
 /** Config file consulted for overrides, if it exists. */
@@ -479,7 +572,27 @@ export function declinedHalfOf(name: string, declined: readonly string[]): strin
 }
 
 /**
- * `mergeToolMap`, plus the `declined` list.
+ * Tool halves a connector serves under new names. A decline of the old name covers the new ones: the
+ * person declined that kind of message, not a spelling. `declinedAfter` refuses an answer that splits
+ * a pair, which this would override.
+ */
+export const RENAMED_HALVES: Readonly<Record<string, readonly string[]>> = {
+  save_comment: ['PostComment', 'EditComment'],
+  save_diff_comment: ['EditPullRequestComment'],
+  save_issue: ['CreateIssue', 'UpdateIssue'],
+  save_status_update: [
+    'CreateProjectUpdate', 'UpdateProjectUpdate', 'CreateInitiativeUpdate', 'UpdateInitiativeUpdate',
+  ],
+  save_customer_need: ['CreateCustomerRequest', 'UpdateCustomerRequest'],
+};
+
+/** The new names of a half, `[]` when it has none. `Object.hasOwn`: a half may be `toString`. */
+export function renamesOf(half: string): readonly string[] {
+  return Object.hasOwn(RENAMED_HALVES, half) ? RENAMED_HALVES[half]! : [];
+}
+
+/**
+ * `mergeToolMap`, plus the `declined` list, new names included (`RENAMED_HALVES`).
  *
  * Every entry using a declined half is removed from the map, so the matcher, inference and
  * `--doctor`'s coverage, all derived from the map, cannot gate it. An operator entry for a declined
@@ -494,7 +607,8 @@ export function mergeToolConfig(base: ToolMap, override: unknown, source: string
     );
   }
   const { [DECLINED_KEY]: declinedRaw, ...entries } = override as Record<string, unknown>;
-  const declined = parseDeclined(declinedRaw, source);
+  const written = parseDeclined(declinedRaw, source);
+  const declined = [...new Set([...written, ...written.flatMap(renamesOf)])].sort();
   const out: ToolMap = { ...base };
   const dormant: string[] = [];
   const shadows: Shadow[] = [];
@@ -531,7 +645,8 @@ export function mergeToolConfig(base: ToolMap, override: unknown, source: string
     declined,
     declinedRoutes,
     dormant: dormant.sort(),
-    declinedUnrouted: declined.filter((h) => !removed.has(h)),
+    // As written: a new name draftgate added is not the operator's typo.
+    declinedUnrouted: written.filter((h) => !removed.has(h)),
     shadows: shadows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
     asksOnNoMessage: asksOnNoMessage.sort(),
   };

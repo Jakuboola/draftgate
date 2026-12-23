@@ -4,10 +4,11 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { readPatch, patchWarnings, patchEditPath, type DeltaField } from '../src/patch';
+import { editDeletes, readPatch, patchWarnings, patchEditPath, type DeltaField } from '../src/patch';
+import { fieldWarnings } from '../src/reviewFields';
 import { profiles } from '../src/profiles';
 
-const [LINEAR] = profiles.linear.deltaFields as readonly DeltaField[];
+const [LINEAR, DESCRIPTION] = profiles.linear.deltaFields as readonly DeltaField[];
 
 /**
  * `save_issue`'s `patch.items.oneOf`, read off the live tool schema (`save_document` carries the
@@ -62,6 +63,74 @@ describe("Linear's grammar restates the live schema", () => {
       }
     });
   }
+});
+
+/**
+ * `UpdateIssue`'s `description` as a list, off the live schema: `{type, value}`, both required, the
+ * value a string with no `minLength`, and nothing else.
+ */
+describe("Linear's description edits restate the live schema", () => {
+  test('the two operations, their one key, and the most a list may hold', () => {
+    expect(DESCRIPTION!.field).toBe('description');
+    expect(DESCRIPTION!.listOnly).toBe(true);
+    expect(DESCRIPTION!.opKey).toBe('type');
+    expect(DESCRIPTION!.maxOps).toBe(100);
+    expect(Object.entries(DESCRIPTION!.ops).map(([op, g]) => [op, g.writes])).toEqual([['patch', 'diff'], ['replace', 'whole']]);
+    expect(Object.keys(DESCRIPTION!.ops).sort()).toEqual(['patch', 'replace']);
+    for (const g of Object.values(DESCRIPTION!.ops)) {
+      expect([g.text, g.anchors, g.flags]).toEqual(['value', [], []]);
+      // Neither names what it applies at, so both say what the reviewer is not seeing.
+      expect(g.note).toBeTruthy();
+    }
+  });
+
+  test('a diff is marked as one, so nothing draws it as markdown; a whole text is not', () => {
+    const read = readPatch(DESCRIPTION!, [
+      { type: 'patch', value: '@@\n-a\n+b' },
+      { type: 'replace', value: 'c' },
+    ]);
+    if (!read.ok) throw new Error(read.why);
+    expect(read.fields.map((f) => [f.field, f.value, f.edit.writes])).toEqual([
+      ['description.0.value', '@@\n-a\n+b', 'diff'],
+      ['description.1.value', 'c', 'whole'],
+    ]);
+  });
+
+  test('an empty diff blocks as changing nothing; an empty whole text is a deletion', () => {
+    const read = readPatch(DESCRIPTION!, [{ type: 'patch', value: '' }, { type: 'replace', value: '' }]);
+    if (!read.ok) throw new Error(read.why);
+    const out = patchWarnings(read.fields);
+    expect(out.map((w) => [w.code, w.field, w.severity])).toEqual([
+      ['patch/empty-text', 'description.0.value', 'error'],
+    ]);
+    // The tool is not known to refuse it, so the message does not say so.
+    expect(out[0]!.message).toContain('changes nothing');
+    expect(out[0]!.message).not.toContain('refuses');
+  });
+});
+
+describe('an edit that writes the whole text is held to what a body is', () => {
+  const codes = (type: string, value: string) => {
+    const read = readPatch(DESCRIPTION!, [{ type, value }]);
+    if (!read.ok) throw new Error(read.why);
+    return fieldWarnings(read.fields, 'linear').map((w) => w.code);
+  };
+
+  test('an unsafe link warns in a whole text; a diff is not markdown to read', () => {
+    expect(codes('replace', '[x](javascript:alert(1))')).toEqual(['link/unsafe-href']);
+    expect(codes('replace', '[x](https://example.com)')).toEqual([]);
+    expect(codes('patch', '+[x](https://example.com)')).toEqual([]);
+  });
+
+  test('a blank whole text is a deletion, as an empty one is; whitespace in a fragment is text', () => {
+    for (const blank of ['', '\n', ' \u200b']) {
+      expect(editDeletes({ empty: 'deletes', writes: 'whole' }, blank)).toBe(true);
+      expect(codes('replace', blank)).toEqual([]);
+    }
+    expect(editDeletes({ empty: 'deletes' }, '\n')).toBe(false);
+    expect(editDeletes({ empty: 'deletes' }, '')).toBe(true);
+    expect(editDeletes({ empty: 'refused' }, '')).toBe(false);
+  });
 });
 
 describe('readPatch', () => {

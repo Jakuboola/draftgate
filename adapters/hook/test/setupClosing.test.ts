@@ -28,7 +28,10 @@ describe('the declines, in plain words', () => {
   });
 
   test('groups in the order setup asks them, then single tools', () => {
-    const declined = ['add_issue_comment', 'addWorklogToJiraIssue', 'issue_write', 'post_note', 'save_issue', 'update_issue_comment'];
+    const declined = [
+      'CreateIssue', 'UpdateIssue', 'add_issue_comment', 'addWorklogToJiraIssue', 'issue_write', 'post_note',
+      'save_issue', 'update_issue_comment',
+    ];
     expect(declinedNames(declined).names).toEqual([
       'Jira work log notes',
       'Linear new and edited issues',
@@ -54,8 +57,8 @@ describe('the closing', () => {
     expect(reviewedLine(setupClosing({ ...facts, declined: ['createJiraIssue'] }))).toBe(
       `Reviewed: ${ALL} send tools. Not reviewed: createJiraIssue (you declined it).`
     );
-    expect(reviewedLine(setupClosing({ ...facts, declined: ['addWorklogToJiraIssue', 'save_customer_need'] }))).toBe(
-      `Reviewed: ${ALL} send tools. Not reviewed: Jira work log notes; Linear customer requests (you declined them).`
+    expect(reviewedLine(setupClosing({ ...facts, declined: ['addWorklogToJiraIssue', 'slack_schedule_message', 'slack_send_message'] }))).toBe(
+      `Reviewed: ${ALL} send tools. Not reviewed: Jira work log notes; Slack messages, sent now or scheduled (you declined them).`
     );
   });
 

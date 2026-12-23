@@ -15,7 +15,7 @@
  */
 
 import { useDeferredValue, useLayoutEffect, useMemo, useRef } from 'react';
-import { editorDocFor, render, type DestinationName, type EditFieldValue } from '../../core/src/index';
+import { editDeletes, editorDocFor, render, type DestinationName, type EditFieldValue } from '../../core/src/index';
 import { Editor } from './Editor';
 import { EditorBoundary } from './EditorBoundary';
 
@@ -47,7 +47,7 @@ export function PatchEdits({ destination, fields, values, onChange, onError }: P
       <p className="dg-plain-note">
         Edits to text that already lives at the destination, which draftgate cannot read. This shows
         only what changes, in the order the edits apply: what each one applies at, and its new text,
-        which is sent exactly as typed. Each preview draws the new text on its own.
+        which is sent exactly as typed. A preview draws the new text on its own.
       </p>
       {fields.map((f, i) => (
         <PatchEditCard
@@ -65,6 +65,13 @@ export function PatchEdits({ destination, fields, values, onChange, onError }: P
 
 type EditorFacts = ReturnType<typeof render>;
 
+/** What an edit with no text does, in the empty box. */
+function emptyText(edit: EditFieldValue['edit']): string {
+  if (edit.empty === 'refused') return 'Empty: the tool refuses an insertion of nothing.';
+  if (edit.empty === 'nothing') return 'Empty: this changes nothing.';
+  return edit.writes === 'whole' ? 'Nothing: the whole text is deleted.' : 'Nothing: the text above is deleted.';
+}
+
 function PatchEditCard({
   facts,
   field,
@@ -80,8 +87,8 @@ function PatchEditCard({
 }) {
   const { edit } = field;
   const n = edit.index + 1;
-  // An empty replacement removes what it matches; an empty insertion is refused (`patch/empty-text`).
-  const deletes = edit.empty === 'deletes' && value === '';
+  // An empty replacement removes what it matches; any other empty text blocks (`patch/empty-text`).
+  const deletes = editDeletes(edit, value);
   /*
    * As tall as its text, every line of it: a textarea that scrolls hides characters that are sent.
    * Measured off the element, since wrapped lines count too; set before paint, and again whenever
@@ -129,18 +136,17 @@ function PatchEditCard({
         className="dg-edit-text"
         aria-label={`Edit ${n}: new text`}
         title={field.field}
-        placeholder={
-          edit.empty === 'deletes'
-            ? 'Nothing: the text above is deleted.'
-            : 'Empty: the tool refuses an insertion of nothing.'
-        }
+        placeholder={emptyText(edit)}
         value={value}
         spellCheck
         onChange={(e) => onChange(field.field, e.target.value)}
       />
-      <EditorBoundary onError={onError}>
-        <EditPreview facts={facts} text={value} />
-      </EditorBoundary>
+      {/* A diff is not the destination's markdown: drawn as such, its `-` lines would be bullets. */}
+      {edit.writes !== 'diff' && (
+        <EditorBoundary onError={onError}>
+          <EditPreview facts={facts} text={value} />
+        </EditorBoundary>
+      )}
     </div>
   );
 }

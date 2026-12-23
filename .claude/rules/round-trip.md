@@ -55,6 +55,8 @@ destination.
 - An approval sends the same patch with the changed texts written in (`writePatchEdits`): the same
   operations, anchors, flags and order. A text the schema refuses empty blocks (`patch/empty-text`);
   an empty replacement is a deletion and is drawn as one.
+- A diff (`PatchOpGrammar.writes`) has no preview: it is not the destination's markdown, and drawn as
+  such its `-` lines are bullets. An empty one changes nothing, so it blocks.
 - The log keeps every edit (`AuditRecord.patch`): as shown, and `after` where a person changed it. A
   patch the window cannot show logs nothing: no concatenation of the ops is the message.
 
